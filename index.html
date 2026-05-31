@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>SECURE VAULT & MEMORY STREAM - FIXED</title>
+    <style>
+        :root {
+            --primary: #a855f7;
+            --primary-glow: rgba(168, 85, 247, 0.6);
+            --bg-dark: #030008;
+            --glass: rgba(20, 8, 35, 0.5);
+            --glass-border: rgba(168, 85, 247, 0.25);
+            --error: #ef4444;
+            --error-glow: rgba(239, 68, 68, 0.6);
+            --pink: #f472b6;
+        }
+
+        /* 极致移动端锁定与视口适配 */
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--bg-dark);
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* 渲染引擎画布 */
+        #bg-canvas {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        .ambient-glow {
+            position: absolute;
+            width: 150vw; height: 150vw;
+            background: radial-gradient(circle, rgba(88, 28, 135, 0.12) 0%, rgba(0,0,0,0) 70%);
+            top: -25vw; left: -25vw;
+            z-index: 2;
+            pointer-events: none;
+            mix-blend-mode: screen;
+        }
+
+        /* 电影剧幕式舞台层管理 */
+        .stage {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+            opacity: 0;
+            pointer-events: none;
+            visibility: hidden;
+            transform: scale(1.03);
+            filter: blur(15px);
+            transition: opacity 1.5s cubic-bezier(0.25, 1, 0.5, 1), 
+                        transform 1.5s cubic-bezier(0.25, 1, 0.5, 1), 
+                        filter 1.5s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+
+        .stage.active {
+            opacity: 1;
+            pointer-events: auto;
+            visibility: visible;
+            transform: scale(1);
+            filter: blur(0);
+        }
+
+        /* ================= 幕一：智能打字机开场 ================= */
+        #intro-stage {
+            background: #000;
+            z-index: 100;
+            transform: scale(1);
+            filter: blur(0);
+        }
+        .terminal-box { width: 80%; max-width: 320px; position: relative; }
+        .scan-line {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 3px;
+            background: linear-gradient(to bottom, transparent, var(--primary), transparent);
+            animation: globalScan 2.5s linear infinite;
+            opacity: 0.6;
+        }
+        @keyframes globalScan { 0% { top: -10%; } 100% { top: 110%; } }
+        .terminal-text {
+            color: var(--primary);
+            font-family: monospace;
+            font-size: 15px;
+            letter-spacing: 3px;
+            text-shadow: 0 0 8px var(--primary-glow);
+            margin-bottom: 15px;
+            min-height: 22px;
+            line-height: 1.6;
+        }
+        .cursor {
+            display: inline-block; width: 8px; height: 15px;
+            background-color: var(--primary); animation: cursorBlink 0.8s infinite;
+            vertical-align: middle; margin-left: 4px;
+        }
+        @keyframes cursorBlink { 50% { opacity: 0; } }
+
+        /* ================= 幕二：赛博级保险箱核心系统 ================= */
+        #safe-stage.vault-locking-shake { animation: vaultVibrate 0.15s ease-in-out infinite alternate; }
+        @keyframes vaultVibrate { 0% { transform: translate(2px, 1px) rotate(0.1deg); } 100% { transform: translate(-2px, -1px) rotate(-0.1deg); } }
+        
+        .vault-box {
+            position: relative;
+            z-index: 30;
+            width: 88%; max-width: 360px;
+            background: var(--glass);
+            backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px);
+            border: 1px solid var(--glass-border); border-radius: 28px;
+            padding: 35px 24px;
+            box-shadow: 0 30px 70px rgba(0, 0, 0, 0.7), inset 0 0 25px rgba(168, 85, 247, 0.1);
+            text-align: center;
+            transition: all 1.2s cubic-bezier(0.76, 0, 0.24, 1);
+        }
+        .vault-dial {
+            width: 80px; height: 80px; border-radius: 50%;
+            background: radial-gradient(circle, #1a0b36 0%, #050110 100%);
+            border: 2px dashed var(--primary); margin: 0 auto 25px auto;
+            box-shadow: 0 0 20px var(--primary-glow);
+            transition: transform 2.8s cubic-bezier(0.76, 0, 0.24, 1);
+            display: flex; align-items: center; justify-content: center;
+        }
+        .vault-dial::after { content: ''; width: 14px; height: 14px; background: var(--primary); border-radius: 50%; box-shadow: 0 0 8px #fff; }
+
+        .input-area {
+            position: relative; background: rgba(0, 0, 0, 0.5);
+            border-radius: 14px; padding: 16px; margin-bottom: 28px;
+            border: 1px solid rgba(168, 85, 247, 0.2);
+            box-shadow: inset 0 3px 15px rgba(0,0,0,0.6);
+            transition: all 0.3s ease;
+        }
+        .input-area.focus { border-color: var(--primary); box-shadow: 0 0 20px rgba(168, 85, 247, 0.25), inset 0 3px 15px rgba(0,0,0,0.6); }
+        .input-area.error { border-color: var(--error) !important; box-shadow: 0 0 25px var(--error-glow) !important; animation: errorShake 0.4s linear; }
+        @keyframes errorShake { 0%,100% {transform:translateX(0);} 20%,60% {transform:translateX(-10px);} 40%,80% {transform:translateX(10px);} }
+
+        .stars-view { color: #fff; font-size: 22px; letter-spacing: 8px; height: 28px; display: flex; justify-content: center; align-items: center; font-family: monospace; }
+        .error-tip {
+            position: absolute; bottom: -32px; left: 0; width: 100%;
+            color: var(--error); font-size: 13px; opacity: 0;
+            transform: translateY(-5px); transition: all 0.3s cubic-bezier(0.25, 1, 0.5, 1);
+            text-shadow: 0 0 5px rgba(239, 68, 68, 0.4); text-align: center;
+        }
+        .error-tip.show { opacity: 1; transform: translateY(0); }
+
+        .keyboard { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; position: relative; z-index: 60; }
+        .key {
+            position: relative;
+            z-index: 70;
+            pointer-events: auto;
+            background: linear-gradient(135deg, rgba(35, 12, 68, 0.45) 0%, rgba(14, 3, 33, 0.6) 100%);
+            border: 1px solid var(--glass-border); border-radius: 18px;
+            color: #f3e8ff; font-size: 24px; font-weight: 300; padding: 16px 0;
+            cursor: pointer; transition: all 0.15s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+        .key:active { transform: scale(0.9); background: rgba(168, 85, 247, 0.35); border-color: var(--primary); box-shadow: 0 0 15px var(--primary-glow); }
+        .key.meta { font-size: 14px; font-weight: 400; color: #c084fc; letter-spacing: 1px; }
+        .key.enter { background: linear-gradient(135deg, rgba(168, 85, 247, 0.4) 0%, rgba(88, 28, 135, 0.55) 100%); border-color: rgba(168, 85, 247, 0.5); color: #fff; font-weight: 600; }
+
+        /* 高能全屏碎裂白光转场 */
+        #flash-overlay {
+            position: absolute; top:0; left:0; width:100%; height:100%;
+            background-color: #fff; z-index: 999; opacity: 0; pointer-events: none;
+            transition: opacity 1.2s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+
+        /* ================= 幕三：宇宙记忆时间线叙事群 ================= */
+        #timeline-stage {
+            background: radial-gradient(circle at center, #0f0321 0%, #020006 100%);
+            overflow-y: hidden; justify-content: flex-start;
+        }
+        .stream-viewport {
+            width: 100%; height: 100%; overflow-y: auto;
+            scroll-behavior: smooth; -webkit-overflow-scrolling: touch;
+            padding: 60px 16px 140px 16px; display: flex; flex-direction: column; align-items: center;
+        }
+        .stream-viewport::-webkit-scrollbar { display: none; }
+        
+        .memory-card {
+            width: 100%; max-width: 340px; margin-bottom: 70px;
+            opacity: 0; transform: translateY(40px);
+            transition: all 1.2s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+        .memory-card.visible { opacity: 1; transform: translateY(0); }
+        
+        .year-badge {
+            font-family: monospace; font-size: 32px; font-weight: 800;
+            background: linear-gradient(to right, var(--primary), var(--pink));
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            margin-bottom: 16px; letter-spacing: 2px;
+        }
+        .memory-text {
+            color: #e2d6f0; font-size: 15px; line-height: 1.8;
+            letter-spacing: 1px; font-weight: 300;
+        }
+        .memory-text span { color: var(--pink); font-weight: 400; }
+        
+        /* 核心记忆照片档案组件 */
+        .photo-wrapper {
+            margin-top: 18px; border-radius: 16px; overflow: hidden;
+            border: 1px solid var(--glass-border); position: relative;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.5); cursor: pointer;
+            aspect-ratio: 4/3; background: #0b0416;
+        }
+        .photo-wrapper img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.6s ease; display:block; }
+        .photo-wrapper:active img { transform: scale(1.05); }
+        .photo-scanner {
+            position: absolute; top: 0; left: 0; width: 100%; height: 4px;
+            background: var(--pink); opacity: 0.7; box-shadow: 0 0 10px var(--pink);
+            animation: cardScan 2s ease-in-out infinite alternate; pointer-events: none;
+        }
+        @keyframes cardScan { 0% { top: 0%; } 100% { top: 100%; } }
+
+        /* ================= 照片档案大卡片机制：强制高占比 ================= */
+        .photo-vault-title {
+            width: 100%; max-width: 420px; color: var(--primary);
+            font-size: 13px; font-family: monospace; letter-spacing: 3px;
+            margin: 20px 0 15px 0; border-left: 2px solid var(--primary); padding-left: 8px;
+            opacity: 0; transform: translateY(40px);
+            transition: all 1.2s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+        .photo-vault-title.visible { opacity: 1; transform: translateY(0); }
+
+        .archive-viewer {
+            width: 100%; max-width: 420px;
+            margin-bottom: 36px;
+            opacity: 0; transform: translateY(40px);
+            transition: all 1.2s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+        .archive-viewer.visible { opacity: 1; transform: translateY(0); }
+
+        .archive-shell {
+            position: relative; padding: 12px; border-radius: 28px;
+            background: rgba(18, 7, 36, 0.45);
+            border: 1px solid var(--glass-border);
+            box-shadow: 0 25px 60px rgba(0,0,0,0.5), inset 0 0 30px rgba(168,85,247,0.07);
+            backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+        }
+
+        /* 强行撑开图片区域，使其占屏幕高度的 72% */
+        .archive-photo {
+            position: relative; overflow: hidden; border-radius: 20px;
+            height: min(68vh, 620px); background: #0b0416;
+            border: 1px solid rgba(168,85,247,0.22);
+            cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+        }
+        /* 完整展示照片，不裁切边缘 */
+        .archive-photo img { width: 100%; height: 100%; object-fit: contain; display:block; transition: opacity .3s ease, transform .6s ease; }
+        .archive-photo:active img { transform: scale(1.03); }
+
+        /* 配文独立放在照片下方，避免遮挡照片或显示不完整 */
+        .archive-caption {
+            width: 100%;
+            margin-top: 14px;
+            background: rgba(3, 0, 8, 0.66);
+            color: #e9d5ff; font-size: 14px; line-height: 1.85;
+            letter-spacing: 1px; padding: 16px 18px; text-align: center;
+            border-radius: 16px;
+            border: 1px solid rgba(168,85,247,0.18);
+            white-space: normal;
+            transition: opacity 0.3s ease;
+        }
+        .archive-caption.hidden { display: none; }
+
+        .archive-controls {
+            display: flex; align-items: center; justify-content: space-between;
+            gap: 12px; margin-top: 16px;
+        }
+        .archive-btn {
+            flex: 0 0 74px; height: 44px; border-radius: 999px;
+            border: 1px solid rgba(168,85,247,.35);
+            background: rgba(168,85,247,.12); color: #f3e8ff;
+            font-size: 20px; cursor: pointer;
+            box-shadow: 0 0 18px rgba(168,85,247,.12);
+        }
+        .archive-btn:active { transform: scale(.95); background: rgba(168,85,247,.28); }
+        .archive-index {
+            flex: 1; text-align: center; color: rgba(233,213,255,.8);
+            font-family: monospace; font-size: 13px; letter-spacing: 2px;
+        }
+
+        /* 触底智能锚定提示 */
+        .scroll-anchor-tip {
+            width: 100%; text-align: center; color: rgba(168, 85, 247, 0.4);
+            font-size: 12px; font-family: monospace; letter-spacing: 2px;
+            margin-top: 20px; animation: anchorPulse 1.5s infinite alternate;
+        }
+        @keyframes anchorPulse { 0% { opacity: 0.3; } 100% { opacity: 0.8; } }
+
+        /* ================= 幕四：静谧归纳过渡段 ================= */
+        #bridge-stage { background: #000; z-index: 12; }
+
+        /* ================= 幕五：纯净生日祝福高潮与深化语录 ================= */
+        #climax-stage {
+            background: radial-gradient(circle at center, #0a0118 0%, #010003 100%);
+            z-index: 15; overflow-y: auto; -webkit-overflow-scrolling: touch;
+        }
+        #climax-stage::-webkit-scrollbar { display: none; }
+        .climax-box {
+            width: 100%; max-width: 420px; padding: 60px 18px; text-align: center; margin: auto;
+        }
+        .climax-text {
+            opacity: 0; transform: translateY(30px) scale(0.96); filter: blur(10px);
+            color: #fff; margin: 25px 0; font-weight: 700; letter-spacing: 4px;
+            transition: all 2.5s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+        .ct1 { font-size: 13px; color: var(--primary); font-family: monospace; letter-spacing: 6px; }
+        .ct2 { font-size: 26px; font-weight: 300; color: #e9d5ff; }
+        .ct3 {
+            font-size: clamp(30px, 8vw, 38px);
+            font-weight: 800;
+            margin-bottom: 14px;
+            line-height: 1.22;
+            letter-spacing: 1px;
+            white-space: nowrap;
+            max-width: 100%;
+            background: linear-gradient(135deg, #ffffff 20%, #f472b6 60%, #c084fc 100%);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            animation: breathGlow 4s ease-in-out infinite alternate;
+        }
+        @keyframes breathGlow {
+            0% { filter: drop-shadow(0 0 15px rgba(168,85,247,0.4)); transform: scale(1); }
+            100% { filter: drop-shadow(0 0 30px rgba(236,72,153,0.7)); transform: scale(1.02); }
+        }
+        
+        /* 终章情感递进排版 */
+        .ct-paragraph {
+            font-size: 15px; color: #d8c3ee; font-weight: 300; line-height: 2;
+            letter-spacing: 2px; margin: 22px 0; text-align: center;
+        }
+        .ct-highlight { color: var(--pink); font-weight: 400; }
+        .ct-heart { font-size: 20px; color: var(--pink); margin: 35px 0; }
+        .ct-title-heart {
+            font-size: 42px;
+            color: var(--pink);
+            margin: 4px 0 32px 0;
+            letter-spacing: 0;
+            line-height: 1;
+        }
+        
+        .climax-text.show { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+
+        /* ================= 动态悬浮卡片式彩蛋组件 ================= */
+        .toast-egg {
+            position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%) scale(0.85);
+            background: rgba(10, 3, 22, 0.95); border: 1px solid var(--pink);
+            box-shadow: 0 0 30px rgba(244, 114, 182, 0.4); color: #fdf2f8;
+            padding: 20px 30px; border-radius: 20px; backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px); z-index: 2000; text-align: center;
+            font-size: 14px; font-weight: 400; opacity: 0; line-height: 1.6;
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 10px;
+            width: 80%; max-width: 280px;
+        }
+        .toast-egg.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+        .dog-avatar { width: 36px; height: 26px; background: var(--pink); border-radius: 4px; position: relative; }
+        .dog-avatar::before { content:''; position:absolute; top:-4px; left:-5px; width:10px; height:15px; background:#db2777; border-radius:3px; }
+        .dog-avatar::after { content:'..'; position:absolute; top:0; right:5px; color:#000; font-family:monospace; font-size:14px; line-height:0; }
+    </style>
+</head>
+<body>
+
+    <canvas id="bg-canvas"></canvas>
+    <div class="ambient-glow"></div>
+    <div id="flash-overlay"></div>
+
+    <div class="stage active" id="intro-stage">
+        <div class="scan-line"></div>
+        <div class="terminal-box">
+            <div class="terminal-text" id="type-1"></div>
+            <div class="terminal-text" id="type-2"></div>
+        </div>
+    </div>
+
+    <div class="stage" id="safe-stage">
+        <div class="vault-box" id="vault-panel">
+            <div class="vault-dial" id="dial"></div>
+            <div class="input-area" id="input-wrap">
+                <div class="stars-view" id="stars-render"><span class="cursor"></span></div>
+                <div class="error-tip" id="error-lbl"></div>
+            </div>
+            <div class="keyboard" id="auth-keyboard">
+                <div class="key" data-digit="1">1</div>
+                <div class="key" data-digit="2">2</div>
+                <div class="key" data-digit="3">3</div>
+                <div class="key" data-digit="4">4</div>
+                <div class="key" data-digit="5">5</div>
+                <div class="key" data-digit="6">6</div>
+                <div class="key" data-digit="7">7</div>
+                <div class="key" data-digit="8">8</div>
+                <div class="key" id="digit-9" data-digit="9">9</div>
+                <div class="key meta" id="action-clear">CLEAR</div>
+                <div class="key" data-digit="0">0</div>
+                <div class="key meta enter" id="action-enter">ENTER</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="stage" id="timeline-stage">
+        <div class="stream-viewport" id="scroll-engine">
+            
+            <div class="memory-card">
+                <div class="year-badge">2023</div>
+                <div class="memory-text">
+                    第一次在荆门街边吃烧烤。<br><br>
+                    你坚持认为：<br><br>
+                    <span>黑乎乎的鱼尾巴，<br>烤出来一定很好吃。</span><br><br>
+                    宇宙至今无法验证这个理论。🍢
+                </div>
+            </div>
+
+            <div class="memory-card">
+                <div class="year-badge">2024</div>
+                <div class="memory-text">
+                    宇宙驾驶记录：<br><br>
+                    导航正在努力工作。<br>
+                    我正在努力提醒。<br>
+                    而你<span>正在努力错过路口。</span><br><br>
+                    最终，<br>
+                    所有人都很努力。<br><br>
+                    系统结论：<br>
+                    方向感仍处于研发阶段。🗺️
+                </div>
+            </div>
+
+            <div class="memory-card">
+                <div class="year-badge">2025</div>
+                <div class="memory-text">
+                    宇宙观察记录：<br><br>
+                    这棵树能活到今天，<br><br>
+                    不靠阳光，<br>
+                    不靠雨水，<br><br>
+                    <span>全靠顽强的求生欲。</span>🌱
+                </div>
+                <div class="photo-wrapper" data-txt="档案编号 101：该植株展现了极其顽强的求生信念，生存意志堪比汪汪本人。">
+                    <img src="images/101.jpg" alt="Memory Node 101" onerror="console.error('image load fail', 'images/101.jpg')">
+                    <div class="photo-scanner"></div>
+                </div>
+            </div>
+
+            <div class="memory-card">
+                <div class="year-badge">2026</div>
+                <div class="memory-text">
+                    我们相隔<span>九千公里。</span><br><br>
+                    隔着时差，<br>
+                    隔着海洋，<br><br>
+                    却从未真正走散。<br><br>
+                    宇宙坐标始终指向同一个人。<br><br>
+                    今天，<br>
+                    <span>是你的生日。</span>🌌
+                </div>
+            </div>
+
+            <div class="photo-vault-title">SECURE MEMORY ARCHIVE / 照片档案</div>
+            
+            <div class="archive-viewer" id="archive-viewer">
+                <div class="archive-shell">
+                    <div class="archive-photo" id="archive-photo">
+                        <img id="archive-img" src="" alt="Archive Image">
+                        <div class="photo-scanner"></div>
+                    </div>
+                    <div class="archive-caption" id="archive-caption"></div>
+                    <div class="archive-controls">
+                        <button class="archive-btn" id="archive-prev" type="button">‹</button>
+                        <div class="archive-index" id="archive-index">01 / 08</div>
+                        <button class="archive-btn" id="archive-next" type="button">›</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="scroll-anchor-tip">点击左右按键切换大照片 · 看完第 08 张后再下滑进入最终页</div>
+
+        </div>
+    </div>
+
+    <div class="stage" id="bridge-stage">
+        <div class="terminal-box">
+            <div class="terminal-text" id="type-bridge"></div>
+        </div>
+    </div>
+
+    <div class="stage" id="climax-stage">
+        <div class="climax-box">
+            <div class="climax-text ct1" id="final-t1">ACCESS GRANTED</div>
+            <div class="climax-text ct2" id="final-t2">欢迎来到</div>
+            <div class="climax-text ct3" id="final-t3">汪汪的生日宇宙</div>
+            <div class="climax-text ct-title-heart" id="final-heart">💜</div>
+            
+            <div class="climax-text ct-paragraph" id="final-p1">谢谢汪汪陪淡淡一起发疯。</div>
+            <div class="climax-text ct-paragraph" id="final-p2">一起吐槽。</div>
+            <div class="climax-text ct-paragraph" id="final-p3">一起把普通的日子，</div>
+            <div class="climax-text ct-paragraph" id="final-p4">过得<span class="ct-highlight">乱七八糟</span>，</div>
+            <div class="climax-text ct-paragraph" id="final-p5">又<span class="ct-highlight">闪闪发光</span>。</div>
+            <div class="climax-text ct-heart" id="final-p6">💜</div>
+            <div class="climax-text ct-paragraph" id="final-p7" style="font-weight: 400; color: #fff;">以后也请继续赖在我的生活里。</div>
+        </div>
+    </div>
+
+    <div class="toast-egg" id="egg-frame"></div>
+
+    <script>
+        // ================= 固定硬编码数据源 =================
+        const archives = [
+            { id: "01", image: "images/01.jpg", text: "和食物狠狠干了一架。\n\n最终，\n\n双方都很满意。" },
+            { id: "02", image: "images/02.jpg", text: "" },
+            { id: "03", image: "images/03.jpg", text: "钱还没到账。\n\n已经笑出了身价过亿的气势。" },
+            { id: "04", image: "images/04.jpg", text: "确认过眼神。\n\n是互相拆台的人。" },
+            { id: "05", image: "images/05.jpg", text: "" },
+            { id: "06", image: "images/06.jpg", text: "咱俩组个乐团。\n\n名字我都想好了：\n\n唱反调天团。" },
+            { id: "07", image: "images/07.jpg", text: "" },
+            { id: "08", image: "images/08.jpg", text: "喝多了。\n\n坐在路边。\n\n但没关系。\n\n反正有人一起丢人。" }
+        ];
+        let archiveIndex = 0;
+
+        // ================= 核心常量与叙事控制 =================
+        const PASSWORD_KEY = "13923895321";
+        const WRONG_POEMS = [
+            "笨汪汪，再想想！",
+            "啧啧啧，空有美貌",
+            "分不清东南西北，记不住1234。。。",
+            "嘲笑你呦，小汪汪",
+            "菜叶子吃太多也不行！",
+            "关键时候指不上你",
+            "再想想，不然罚你请我吃鱼",
+            "过目就忘型人才",
+            "汪汪不是记性差，是记忆根本没开通",
+            "多吃核桃补脑，别总琢磨牛尾巴！"
+        ];
+
+        let vaultInput = "";
+        let strikeCounter = 0;
+        let concealTimer = null;
+        let climaxBgClicks = 0;
+        let inputLastTap = 0;   
+        let actionLastTap = 0;  
+        let photoLastTap = 0;   
+        let pressIntervalTimer = null;
+        let hasViewedAllArchive = false;
+        let finalTransitionStarted = false;
+        let timelineTouchStartY = 0;
+
+        let memoryAudio = null;
+        const AudioEngine = new (window.AudioContext || window.webkitAudioContext)();
+
+        function createAudioBeep(freq, wave, duration, gain) {
+            try {
+                if(AudioEngine.state === 'suspended') AudioEngine.resume();
+                const osc = AudioEngine.createOscillator();
+                const amp = AudioEngine.createGain();
+                osc.type = wave;
+                osc.frequency.setValueAtTime(freq, AudioEngine.currentTime);
+                amp.gain.setValueAtTime(gain, AudioEngine.currentTime);
+                amp.gain.exponentialRampToValueAtTime(0.00001, AudioEngine.currentTime + duration);
+                osc.connect(amp); amp.connect(AudioEngine.destination);
+                osc.start(); osc.stop(AudioEngine.currentTime + duration);
+            } catch(e){}
+        }
+
+        const feedbackSound = {
+            tap: () => createAudioBeep(850, 'sine', 0.05, 0.2),
+            wrong: () => { createAudioBeep(150, 'triangle', 0.2, 0.3); setTimeout(() => createAudioBeep(120, 'triangle', 0.2, 0.3), 80); },
+            unlocked: () => {
+                createAudioBeep(523.25, 'sine', 0.1, 0.2);
+                setTimeout(() => createAudioBeep(659.25, 'sine', 0.1, 0.2), 90);
+                setTimeout(() => createAudioBeep(783.99, 'sine', 0.1, 0.2), 180);
+                setTimeout(() => createAudioBeep(1046.5, 'sine', 0.3, 0.3), 270);
+            }
+        };
+
+        function runHardwareVibrate(ms) { if(navigator.vibrate) navigator.vibrate(ms); }
+
+        // ================= Canvas 点阵引擎 =================
+        const canvas = document.getElementById('bg-canvas');
+        const ctx = canvas.getContext('2d');
+        let starField = [];
+        let renderMode = 'normal';
+
+        function adjustCanvasSize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+        window.addEventListener('resize', adjustCanvasSize);
+        adjustCanvasSize();
+
+        class QuantumStar {
+            constructor() { this.birth(); }
+            birth() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height;
+                this.size = Math.random() * 1.5 + 0.3;
+                this.vy = -Math.random() * 0.3 - 0.05;
+                this.vx = (Math.random() - 0.5) * 0.2;
+                this.opacity = Math.random() * 0.6 + 0.2;
+                this.hue = Math.random() > 0.8 ? 285 : 260;
+            }
+            update() {
+                this.y += this.vy; this.x += this.vx;
+                if(renderMode === 'accelerate') { this.vy += this.vy * 5; this.size += 0.02; }
+                if(renderMode === 'calm') { this.vy = -0.02; this.vx = 0; this.size = 0.5; }
+                if(this.y < 0 || this.x < 0 || this.x > canvas.width) this.birth();
+            }
+            paint() {
+                ctx.save();
+                ctx.globalAlpha = this.opacity;
+                ctx.shadowBlur = renderMode === 'accelerate' ? 8 : 3;
+                ctx.shadowColor = `hsla(${this.hue}, 80%, 70%, 0.4)`;
+                ctx.fillStyle = `hsla(${this.hue}, 80%, 70%, 1)`;
+                ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2); ctx.fill();
+                ctx.restore();
+            }
+        }
+        for(let i=0; i<60; i++) starField.push(new QuantumStar());
+
+        function engineLoop() {
+            ctx.fillStyle = renderMode === 'accelerate' ? 'rgba(3, 0, 8, 0.2)' : '#030008';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            starField.forEach(s => { s.update(); s.paint(); });
+            requestAnimationFrame(engineLoop);
+        }
+        engineLoop();
+
+        function sequentialTypewriter(txt, elementId, interval, doneCallback) {
+            let pos = 0; const target = document.getElementById(elementId);
+            if (!target) return;
+            target.innerHTML = '';
+            function proceed() {
+                if (pos < txt.length) {
+                    target.innerHTML += txt.charAt(pos); pos++; setTimeout(proceed, interval);
+                } else if(doneCallback) { doneCallback(); }
+            }
+            proceed();
+        }
+
+        function redrawStars(showTail = false) {
+            const container = document.getElementById('stars-render');
+            if(vaultInput.length === 0) { container.innerHTML = '<span class="cursor"></span>'; return; }
+            let buffer = "";
+            for(let i=0; i<vaultInput.length; i++) {
+                if(showTail && i === vaultInput.length - 1) {
+                    buffer += `<span style="color:var(--primary); font-weight:bold;">${vaultInput[i]}</span>`;
+                } else { buffer += "● "; }
+            }
+            container.innerHTML = buffer;
+        }
+
+        function appendDigit(d) {
+            if (vaultInput.length >= 11) return;
+            const now = Date.now();
+            if (now - inputLastTap < 150) return;
+            inputLastTap = now;
+
+            feedbackSound.tap();
+            runHardwareVibrate(15);
+            vaultInput += d;
+
+            clearTimeout(concealTimer);
+            redrawStars(true);
+            concealTimer = setTimeout(() => { redrawStars(false); }, 500);
+        }
+
+        function clearVault() {
+            const now = Date.now();
+            if (now - actionLastTap < 150) return;
+            actionLastTap = now;
+
+            feedbackSound.tap();
+            runHardwareVibrate(25);
+            vaultInput = "";
+            redrawStars();
+        }
+
+        function dispatchEgg(markup) {
+            const frame = document.getElementById('egg-frame');
+            frame.innerHTML = markup; frame.classList.add('show');
+            runHardwareVibrate([40, 40, 40]);
+            setTimeout(() => frame.classList.remove('show'), 3500);
+        }
+
+        function processWrongAttempt() {
+            strikeCounter++; feedbackSound.wrong(); runHardwareVibrate([100, 50, 100]);
+            const wrap = document.getElementById('input-wrap');
+            const lbl = document.getElementById('error-lbl');
+            wrap.classList.add('error');
+            lbl.innerText = WRONG_POEMS[Math.floor(Math.random() * WRONG_POEMS.length)];
+            lbl.classList.add('show');
+
+            if(strikeCounter >= 5) {
+                setTimeout(() => dispatchEgg(`<div>你是不是小笨蛋？🐶</div><div class="dog-avatar"></div>`), 3200);
+            }
+            setTimeout(() => { wrap.classList.remove('error'); lbl.classList.remove('show'); }, 3000);
+            vaultInput = ""; redrawStars();
+        }
+
+        function processGranted() {
+            try {
+                memoryAudio = new Audio(); memoryAudio.src = "music.mp3"; memoryAudio.loop = true;
+                memoryAudio.volume = 0;
+                setTimeout(() => {
+                    memoryAudio.play().then(() => {
+                        let vol = 0;
+                        let fade = setInterval(() => {
+                            if(vol < 1) { vol += 0.05; memoryAudio.volume = Math.min(vol, 1); }
+                            else { clearInterval(fade); }
+                        }, 50);
+                    }).catch((err)=>{ console.log("Audio play caught:", err); });
+                }, 800);
+            } catch(e){}
+
+            feedbackSound.unlocked(); runHardwareVibrate([50, 100, 150, 200]);
+            const safeStage = document.getElementById('safe-stage');
+            const dial = document.getElementById('dial');
+            const flash = document.getElementById('flash-overlay');
+
+            safeStage.classList.add('vault-locking-shake');
+            dial.style.transform = "rotate(720deg) scale(1.3)";
+
+            setTimeout(() => { flash.style.opacity = "1"; renderMode = 'accelerate'; }, 2200);
+
+            setTimeout(() => {
+                safeStage.classList.remove('active');
+                document.getElementById('timeline-stage').classList.add('active');
+                flash.style.opacity = "0";
+                initializeTimelineScroll();
+                preloadArchiveImages();
+            }, 3000);
+        }
+
+        function preloadArchiveImages() {
+            try {
+                archives.forEach(item => {
+                    const pre = new Image();
+                    pre.src = item.image;
+                });
+            } catch(e){}
+        }
+
+        function validateVaultAuth() {
+            const now = Date.now();
+            if (now - actionLastTap < 150) return;
+            actionLastTap = now;
+            if(vaultInput === PASSWORD_KEY) { processGranted(); } else { processWrongAttempt(); }
+        }
+
+        function enterFinalBridgeGlobal() {
+            if (finalTransitionStarted || !hasViewedAllArchive) return;
+            finalTransitionStarted = true;
+            const engine = document.getElementById('scroll-engine');
+            if (engine) engine.style.pointerEvents = 'none';
+            setTimeout(() => {
+                document.getElementById('timeline-stage').classList.remove('active');
+                document.getElementById('bridge-stage').classList.add('active');
+                sequentialTypewriter("宇宙正在整理记忆碎片……", "type-bridge", 120, () => {
+                    setTimeout(() => {
+                        document.getElementById('bridge-stage').classList.remove('active');
+                        document.getElementById('climax-stage').classList.add('active');
+                        renderMode = 'calm';
+                        triggerFinalClimaxScreen();
+                    }, 1800);
+                });
+            }, 600);
+        }
+
+        function initializeTimelineScroll() {
+            const engine = document.getElementById('scroll-engine');
+            const cards = document.querySelectorAll('.memory-card, .archive-viewer, .photo-vault-title, .scroll-anchor-tip');
+            const anchorTip = document.querySelector('.scroll-anchor-tip');
+            
+            function trackCardsVisibility() {
+                cards.forEach(card => {
+                    const rect = card.getBoundingClientRect();
+                    if(card.id === 'archive-viewer' || rect.top < window.innerHeight * 0.9) { card.classList.add('visible'); }
+                });
+            }
+
+            function isAtBottom() {
+                return Math.abs(engine.scrollHeight - engine.scrollTop - engine.clientHeight) <= 10;
+            }
+
+            engine.addEventListener('scroll', () => {
+                trackCardsVisibility();
+                if (!hasViewedAllArchive && isAtBottom() && anchorTip) {
+                    anchorTip.textContent = '请先切到第 08 张照片 · 看完后再下滑进入最终页';
+                }
+            });
+
+            // 必须已经切到第 08 张照片；之后在底部继续向下滑，才进入下一幕
+            engine.addEventListener('touchstart', (e) => {
+                if (e.touches && e.touches.length) timelineTouchStartY = e.touches[0].clientY;
+            }, { passive: true });
+
+            engine.addEventListener('touchend', (e) => {
+                const endY = e.changedTouches && e.changedTouches.length ? e.changedTouches[0].clientY : timelineTouchStartY;
+                const swipeUp = timelineTouchStartY - endY > 28;
+                if (swipeUp && hasViewedAllArchive && isAtBottom()) enterFinalBridgeGlobal();
+            }, { passive: true });
+
+            engine.addEventListener('wheel', (e) => {
+                if (e.deltaY > 0 && hasViewedAllArchive && isAtBottom()) enterFinalBridgeGlobal();
+            }, { passive: true });
+
+            setTimeout(trackCardsVisibility, 300);
+        }
+
+        function triggerFinalClimaxScreen() {
+            setTimeout(() => document.getElementById('final-t1').classList.add('show'), 400);
+            setTimeout(() => document.getElementById('final-t2').classList.add('show'), 1600);
+            setTimeout(() => document.getElementById('final-t3').classList.add('show'), 2800);
+            setTimeout(() => document.getElementById('final-heart').classList.add('show'), 3600);
+            setTimeout(() => document.getElementById('final-p1').classList.add('show'), 4500);
+            setTimeout(() => document.getElementById('final-p2').classList.add('show'), 5800);
+            setTimeout(() => document.getElementById('final-p3').classList.add('show'), 7100);
+            setTimeout(() => document.getElementById('final-p4').classList.add('show'), 8400);
+            setTimeout(() => document.getElementById('final-p5').classList.add('show'), 9700);
+            setTimeout(() => document.getElementById('final-p6').classList.add('show'), 11000);
+            setTimeout(() => document.getElementById('final-p7').classList.add('show'), 12500);
+        }
+
+        // ================= 重构：基于固定数组的大卡片照片档案系统 =================
+        function renderArchive(nextIndex) {
+            archiveIndex = (nextIndex + archives.length) % archives.length;
+            const currentItem = archives[archiveIndex];
+            
+            const img = document.getElementById('archive-img');
+            const caption = document.getElementById('archive-caption');
+            const indexDisplay = document.getElementById('archive-index');
+            
+            if (!img || !caption || !indexDisplay) return;
+
+            // 1. 先触发图片淡出缩放特效
+            img.style.opacity = '0';
+            img.style.transform = 'scale(0.98)';
+            
+            // 2. 动态拦截与监听加载失败报错
+            img.onerror = function() {
+                console.error("image load fail", currentItem.image);
+            };
+
+            setTimeout(() => {
+                // 3. 赋值最新硬编码数据
+                img.src = currentItem.image;
+                img.alt = "Archive " + currentItem.id;
+                img.style.opacity = '1';
+                img.style.transform = 'scale(1)';
+
+                // 4. 解析与映射带换行的文本
+                if (currentItem.text && currentItem.text.trim() !== "") {
+                    caption.classList.remove('hidden');
+                    caption.innerHTML = currentItem.text.replace(/\n/g, '<br>');
+                } else {
+                    caption.classList.add('hidden');
+                    caption.innerHTML = "";
+                }
+
+                // 5. 翻页页码同步更新
+                indexDisplay.textContent = String(archiveIndex + 1).padStart(2, '0') + ' / ' + String(archives.length).padStart(2, '0');
+
+                // 6. 只有真正看到第 08 张，才允许继续下滑进入最终页
+                if (archiveIndex === archives.length - 1) {
+                    hasViewedAllArchive = true;
+                    const anchorTip = document.querySelector('.scroll-anchor-tip');
+                    if (anchorTip) anchorTip.textContent = '8 张照片已读取完毕 · 即将进入最终页';
+                    setTimeout(enterFinalBridgeGlobal, 2200);
+                }
+            }, 160);
+        }
+
+        function shiftArchive(delta) { 
+            renderArchive(archiveIndex + delta); 
+        }
+
+        // ================= 事件响应总线适配封装 =================
+        let keyboardEventGate = 0;
+        let photoEventGate = 0;
+        let climaxEventGate = 0;
+
+        function passGate(name, gap = 150) {
+            const now = Date.now();
+            if (name === 'keyboard') { if (now - keyboardEventGate < gap) return false; keyboardEventGate = now; return true; }
+            if (name === 'photo') { if (now - photoEventGate < gap) return false; photoEventGate = now; return true; }
+            if (name === 'climax') { if (now - climaxEventGate < gap) return false; climaxEventGate = now; return true; }
+            return true;
+        }
+
+        function handleKeyboardPress(e) {
+            const key = e.target.closest('.key');
+            if (!key || !document.getElementById('auth-keyboard').contains(key)) return;
+            e.preventDefault(); e.stopPropagation();
+            if (!passGate('keyboard', 150)) return;
+
+            const digit = key.getAttribute('data-digit');
+            if (digit !== null) {
+                appendDigit(digit);
+                if (digit === "9") {
+                    clearTimeout(pressIntervalTimer);
+                    pressIntervalTimer = setTimeout(() => {
+                        runHardwareVibrate(80);
+                        dispatchEgg("✨ 其实今天最想见的人是你 ✨");
+                    }, 2000);
+                }
+                return;
+            }
+            if (key.id === 'action-clear') { clearVault(); return; }
+            if (key.id === 'action-enter') { validateVaultAuth(); return; }
+        }
+
+        function clearLongPress9() { clearTimeout(pressIntervalTimer); }
+
+        const keyboardEl = document.getElementById('auth-keyboard');
+        keyboardEl.addEventListener('pointerdown', handleKeyboardPress, { passive: false });
+        keyboardEl.addEventListener('mousedown', handleKeyboardPress, { passive: false });
+        keyboardEl.addEventListener('click', handleKeyboardPress, { passive: false });
+        keyboardEl.addEventListener('pointerup', clearLongPress9);
+        keyboardEl.addEventListener('mouseup', clearLongPress9);
+        keyboardEl.addEventListener('pointerleave', clearLongPress9);
+        keyboardEl.addEventListener('mouseleave', clearLongPress9);
+
+        // 普通时间线卡片点击彩蛋
+        function handlePhotoPress(e) {
+            const p = e.target.closest('.photo-wrapper');
+            if (!p) return;
+            if (!document.getElementById('timeline-stage').contains(p)) return;
+            e.preventDefault(); e.stopPropagation();
+            if (!passGate('photo', 180)) return;
+            const info = p.getAttribute('data-txt');
+            if (info && info.trim()) dispatchEgg(info);
+        }
+        document.getElementById('timeline-stage').addEventListener('pointerdown', handlePhotoPress, { passive: false });
+        document.getElementById('timeline-stage').addEventListener('mousedown', handlePhotoPress, { passive: false });
+        document.getElementById('timeline-stage').addEventListener('click', handlePhotoPress, { passive: false });
+
+        // 左右翻页控制器控制挂载
+        function handleArchiveControl(e) {
+            const prev = e.target.closest('#archive-prev');
+            const next = e.target.closest('#archive-next');
+            if (!prev && !next) return;
+            e.preventDefault(); e.stopPropagation();
+            if (!passGate('photo', 160)) return;
+            if (prev) shiftArchive(-1);
+            if (next) shiftArchive(1);
+        }
+        const archiveViewer = document.getElementById('archive-viewer');
+        if (archiveViewer) {
+            archiveViewer.addEventListener('pointerdown', handleArchiveControl, { passive: false });
+            archiveViewer.addEventListener('mousedown', handleArchiveControl, { passive: false });
+            archiveViewer.addEventListener('click', handleArchiveControl, { passive: false });
+        }
+
+        function handleClimaxPress(e) {
+            if(renderMode === 'calm' && (e.target.id === 'climax-stage' || e.target.classList.contains('climax-box'))) {
+                e.preventDefault();
+                if (!passGate('climax', 180)) return;
+                climaxBgClicks++;
+                if(climaxBgClicks === 5) {
+                    runHardwareVibrate([60, 60]);
+                    dispatchEgg("🔮 您已获取本宇宙隐藏最高特权 🔮");
+                    climaxBgClicks = 0;
+                }
+            }
+        }
+        document.getElementById('climax-stage').addEventListener('pointerdown', handleClimaxPress, { passive: false });
+        document.getElementById('climax-stage').addEventListener('mousedown', handleClimaxPress, { passive: false });
+        document.getElementById('climax-stage').addEventListener('click', handleClimaxPress, { passive: false });
+
+        document.addEventListener('touchmove', (e) => { if(e.touches.length > 1) { e.preventDefault(); } }, { passive: false });
+        document.getElementById('scroll-engine').addEventListener('touchmove', (e) => { e.stopPropagation(); }, { passive: true });
+        document.getElementById('climax-stage').addEventListener('touchmove', (e) => { e.stopPropagation(); }, { passive: true });
+
+        // 初始化
+        window.addEventListener('DOMContentLoaded', () => {
+            renderArchive(0); // 引导渲染第一张硬编码照片
+            setTimeout(() => {
+                const intro = document.getElementById('intro-stage');
+                const safe = document.getElementById('safe-stage');
+                if (intro && safe) {
+                    intro.classList.remove('active');
+                    safe.classList.add('active');
+                }
+            }, 2500);
+        });
+    </script>
+</body>
+</html>
